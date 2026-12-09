@@ -5,6 +5,7 @@
 ![PostgreSQL 15](https://img.shields.io/badge/PostgreSQL-15-4169E1?logo=postgresql&logoColor=white)
 ![MinIO S3](https://img.shields.io/badge/MinIO-S3%20Object%20Storage-C72E49?logo=minio&logoColor=white)
 ![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+[![CI](https://github.com/shamas92/sales-etl-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/shamas92/sales-etl-pipeline/actions/workflows/ci.yml)
 
 An idempotent, containerized batch ETL pipeline orchestrated with Apache Airflow. The system extracts unvalidated daily sales dumps from S3-compatible object storage (MinIO), enforces strict circuit-breaker data quality checks, normalizes inconsistent date and string formats into columnar Parquet staging files, and performs idempotent upserts into an OLAP-indexed PostgreSQL Kimball star schema.
 
@@ -143,6 +144,8 @@ docker compose ps
 ```
 
 ### 2. Service Endpoints & Credentials
+
+> **Local demo only:** the credentials below are intentionally simple defaults for a disposable local stack. Do not expose these services to a network or reuse these credentials outside local development.
 
 | Service | Local URL | Username | Password | Purpose |
 | :--- | :--- | :--- | :--- | :--- |
