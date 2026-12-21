@@ -1,6 +1,7 @@
 import io
 import logging
-from datetime import datetime, timedelta
+import os
+from datetime import datetime
 import boto3
 import pandas as pd
 import psycopg2
@@ -10,11 +11,18 @@ from airflow.exceptions import AirflowFailException
 from airflow.operators.python import get_current_context # type: ignore
 from airflow.utils.email import send_email
 
-MINIO_ENDPOINT = "http://minio:9000"
-MINIO_ACCESS_KEY = "minioadmin"
-MINIO_SECRET_KEY = "minioadmin"
-BUCKET_NAME = "sales-lake"
-PG_DSN = "dbname=sales_dwh user=airflow password=airflow host=postgres port=5432"
+# Local-demo defaults; override via environment (see .env.example).
+MINIO_ENDPOINT = os.environ.get("MINIO_ENDPOINT", "http://minio:9000")
+MINIO_ACCESS_KEY = os.environ.get("MINIO_ROOT_USER", "minioadmin")
+MINIO_SECRET_KEY = os.environ.get("MINIO_ROOT_PASSWORD", "minioadmin")
+BUCKET_NAME = os.environ.get("SALES_BUCKET", "sales-lake")
+PG_DSN = (
+    f"dbname={os.environ.get('DWH_DB', 'sales_dwh')} "
+    f"user={os.environ.get('POSTGRES_USER', 'airflow')} "
+    f"password={os.environ.get('POSTGRES_PASSWORD', 'airflow')} "
+    f"host={os.environ.get('POSTGRES_HOST', 'postgres')} "
+    f"port={os.environ.get('POSTGRES_PORT', '5432')}"
+)
 
 
 def get_s3_client():

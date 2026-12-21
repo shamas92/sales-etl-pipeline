@@ -4,7 +4,7 @@ x-airflow-common:
   environment:
     &airflow-common-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
-    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres:5432/airflow
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-airflow}:${POSTGRES_PASSWORD:-airflow}@postgres:5432/${POSTGRES_DB:-airflow}
     AIRFLOW__CORE__FERNET_KEY: ''
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'false'
     AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
@@ -14,9 +14,11 @@ x-airflow-common:
     AIRFLOW__SMTP__SMTP_SSL: 'false'
     AIRFLOW__SMTP__SMTP_PORT: 1025
     AIRFLOW__SMTP__SMTP_MAIL_FROM: airflow-alerts@localpipeline.dev
-    # Automatically register connections via environment variables
-    AIRFLOW_CONN_POSTGRES_DWH: postgresql://airflow:airflow@postgres:5432/sales_dwh
-    AIRFLOW_CONN_MINIO_S3: aws://minioadmin:minioadmin@/?endpoint_url=http%3A%2F%2Fminio%3A9000
+    # Read by the DAG (defaults match the local demo; see .env.example)
+    MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+    MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    POSTGRES_USER: ${POSTGRES_USER:-airflow}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-airflow}
     _PIP_ADDITIONAL_REQUIREMENTS: "pandas==2.2.2 pyarrow==16.1.0 boto3==1.34.106 psycopg2-binary==2.9.9"
   volumes:
     - ./dags:/opt/airflow/dags
@@ -30,15 +32,15 @@ services:
   postgres:
     image: postgres:15-alpine
     environment:
-      POSTGRES_USER: airflow
-      POSTGRES_PASSWORD: airflow
-      POSTGRES_DB: airflow
+      POSTGRES_USER: ${POSTGRES_USER:-airflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-airflow}
+      POSTGRES_DB: ${POSTGRES_DB:-airflow}
     ports:
       - "5432:5432"
     volumes:
       - ./sql/init_dwh.sql:/docker-entrypoint-initdb.d/init_dwh.sql
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "airflow"]
+      test: ["CMD", "pg_isready", "-U", "${POSTGRES_USER:-airflow}"]
       interval: 5s
       retries: 5
 
@@ -46,8 +48,8 @@ services:
     image: pgsty/minio:latest
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
     ports:
       - "9000:9000"
       - "9001:9001"
@@ -64,7 +66,7 @@ services:
         condition: service_healthy
     entrypoint: >
       /bin/sh -c "
-      mc alias set localminio http://minio:9000 minioadmin minioadmin;
+      mc alias set localminio http://minio:9000 ${MINIO_ROOT_USER:-minioadmin} ${MINIO_ROOT_PASSWORD:-minioadmin};
       mc mb --ignore-existing localminio/sales-lake;
       exit 0;
       "
@@ -88,7 +90,7 @@ services:
           --lastname Engineer \
           --role Admin \
           --email admin@localpipeline.dev \
-          --password admin
+          --password ${AIRFLOW_ADMIN_PASSWORD:-admin}
     restart: on-failure
 
   airflow-webserver:
