@@ -115,11 +115,13 @@ erDiagram
 ```text
 sales-etl-pipeline/
 ├── docker-compose.yml               # Multi-container orchestration (Airflow, Postgres, MinIO, Mailpit)
+├── .env.example                     # Local-demo credential defaults (copy to .env to override)
+├── .github/workflows/ci.yml         # CI: compiles the DAG code and validates the Compose config
 ├── dags/
 │   └── sales_star_schema_etl.py     # TaskFlow API DAG: extraction, quality gate, Parquet staging, upsert
 ├── sql/
 │   └── init_dwh.sql                 # Automated DDL provisioning sales_dwh, star schema tables, and indexes
-├── logs/                            # Bind-mounted Airflow task execution logs
+├── logs/                            # Created locally; bind-mounted Airflow task logs (git-ignored)
 └── README.md
 ```
 
@@ -129,23 +131,24 @@ sales-etl-pipeline/
 
 ### Prerequisites
 * **Docker Engine** and **Docker Compose v2** (allocate at least 4 GB RAM to Docker Desktop).
-* Ports `5432`, `8025`, `8080`, `9000`, and `9001` free on `localhost`.
+* Ports `1025`, `5432`, `8025`, `8080`, `9000`, and `9001` free on `localhost`.
 
 ### 1. Clone and Initialize the Stack
 ```bash
 git clone https://github.com/shamas92/sales-etl-pipeline.git
 cd sales-etl-pipeline
+cp .env.example .env   # optional; defaults work as-is for the local demo
 mkdir -p logs && chmod -R 777 logs
 docker compose up -d
 ```
-Wait ~45 seconds for `airflow-init` to complete database migrations and user creation. Verify all services report `healthy` or `Up`:
+Wait for `airflow-init` to complete database migrations and user creation (first run also installs the DAG dependencies, so it can take a few minutes). Verify all services report `healthy` or `Up`:
 ```bash
 docker compose ps
 ```
 
 ### 2. Service Endpoints & Credentials
 
-> **Local demo only:** the credentials below are intentionally simple defaults for a disposable local stack. Do not expose these services to a network or reuse these credentials outside local development.
+> **Local demo only:** the credentials below are the intentionally simple defaults from `.env.example` for a disposable local stack. Change them in `.env` if needed; the DAG and Compose services read the same variables. Do not expose these services to a network or reuse these credentials outside local development.
 
 | Service | Local URL | Username | Password | Purpose |
 | :--- | :--- | :--- | :--- | :--- |
