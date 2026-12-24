@@ -11,6 +11,11 @@ from airflow.exceptions import AirflowFailException
 from airflow.operators.python import get_current_context # type: ignore
 from airflow.utils.email import send_email
 
+try:
+    from sales_transform import DataQualityError, clean_sales_frame
+except ImportError:  # imported from the repo root (e.g. tests, tooling)
+    from dags.sales_transform import DataQualityError, clean_sales_frame
+
 # Local-demo defaults; override via environment (see .env.example).
 MINIO_ENDPOINT = os.environ.get("MINIO_ENDPOINT", "http://minio:9000")
 MINIO_ACCESS_KEY = os.environ.get("MINIO_ROOT_USER", "minioadmin")
@@ -109,31 +114,12 @@ def sales_etl_pipeline():
         response = s3.get_object(Bucket=BUCKET_NAME, Key=raw_key)
         df = pd.read_csv(io.BytesIO(response["Body"].read()))
 
-        # --- HARD DATA QUALITY GATE ---
-        null_financials = df["transaction_total"].isna().sum()
-        if null_financials > 0:
-            bad_txns = df[df["transaction_total"].isna()]["transaction_id"].tolist()
-            raise AirflowFailException(
-                f"DATA QUALITY GATE BREACH: Found {null_financials} null value(s) in "
-                f"'transaction_total'. Offending transaction IDs: {bad_txns}"
-            )
-
-        # --- CLEANING & NORMALIZATION ---
-        # 1. Deduplicate based on primary transaction identifier
-        df = df.drop_duplicates(subset=["transaction_id"], keep="first").copy()
-
-        # 2. Strip whitespace and standardize casing on string keys
-        for col in ["transaction_id", "customer_id", "customer_region", "product_id", "product_category"]:
-            df[col] = df[col].astype(str).str.strip()
-
-        # 3. Normalize mixed date formats into ISO YYYY-MM-DD and integer date_key
-        df["full_date"] = pd.to_datetime(df["transaction_date"], format="mixed").dt.date
-        df["date_key"] = pd.to_datetime(df["full_date"]).dt.strftime("%Y%m%d").astype(int)
-
-        # 4. Enforce numeric types
-        df["quantity"] = df["quantity"].astype(int)
-        df["unit_price"] = df["unit_price"].astype(float).round(2)
-        df["transaction_total"] = df["transaction_total"].astype(float).round(2)
+        # Data-quality gate + cleaning live in sales_transform.clean_sales_frame
+        # so they can be unit-tested without Airflow (tests/test_sales_transform.py).
+        try:
+            df = clean_sales_frame(df)
+        except DataQualityError as exc:
+            raise AirflowFailException(str(exc)) from exc
 
         # Write cleaned data to MinIO staging zone as Parquet (avoids XCom bloat)
         staging_key = f"staging/sales_clean_{ds}.parquet"
