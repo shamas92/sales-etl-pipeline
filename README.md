@@ -116,9 +116,12 @@ erDiagram
 sales-etl-pipeline/
 ├── docker-compose.yml               # Multi-container orchestration (Airflow, Postgres, MinIO, Mailpit)
 ├── .env.example                     # Local-demo credential defaults (copy to .env to override)
-├── .github/workflows/ci.yml         # CI: compiles the DAG code and validates the Compose config
+├── .github/workflows/ci.yml         # CI: compiles DAG code, runs transform tests, validates Compose config
 ├── dags/
-│   └── sales_star_schema_etl.py     # TaskFlow API DAG: extraction, quality gate, Parquet staging, upsert
+│   ├── sales_star_schema_etl.py     # TaskFlow API DAG: extraction, quality gate, Parquet staging, upsert
+│   └── sales_transform.py           # Pure cleaning/quality-gate transform (no Airflow imports, unit-tested)
+├── tests/
+│   └── test_sales_transform.py      # Unit tests for the transform (run in CI)
 ├── sql/
 │   └── init_dwh.sql                 # Automated DDL provisioning sales_dwh, star schema tables, and indexes
 ├── logs/                            # Created locally; bind-mounted Airflow task logs (git-ignored)
@@ -189,6 +192,50 @@ ORDER BY total_revenue DESC;"
 ```
 3. Observe `extract_validate_and_clean` transition immediately to `failed` (zero retries wasted) and `load_star_schema` halt with status `upstream_failed`.
 4. Open `http://localhost:8025` (Mailpit) to view the `[CRITICAL] Data Quality Gate Failed` alert email containing the execution date, S3 bucket URI, and offending transaction ID (`['TXN-1003']`).
+
+---
+
+## Known Limits
+
+This is a local demo of the pipeline patterns, not a production ingestion
+system. The limits below are properties of the current code:
+
+* **The source is simulated.** `seed_mock_raw_csv` writes the same
+  hardcoded four-row CSV (three unique transactions, fixed October 2026
+  dates) to `raw/sales_<ds>.csv` on every run, whatever the execution
+  date. There is no real upstream feed; a real source would replace that
+  task with a landing step (or an external system writing the raw object)
+  and the extract task would read whatever actually arrived for that date.
+* **No task retries.** `default_args` sets `retries: 0` for every task,
+  so a transient MinIO or PostgreSQL failure fails the run the same way a
+  data-quality breach does. That is deliberate for the quality gate (a
+  deterministic data error should not burn retries), but a production
+  version would retry infrastructure failures with backoff and reserve
+  the hard fail for `AirflowFailException` only.
+* **The quality gate checks one thing.** It hard-fails only on a null
+  `transaction_total`. There is no schema contract: a missing or renamed
+  column, an unparseable date, or a non-numeric `quantity` surfaces as a
+  pandas exception rather than a quality-gate breach, and negative or
+  inconsistent amounts (e.g. `transaction_total` not matching
+  `quantity × unit_price`) are loaded as-is. Duplicates are dropped by
+  `transaction_id`, keeping the first row, with no check that the copies
+  agree.
+* **Whole-file, in-memory processing.** Each run reads one daily CSV fully
+  into a pandas DataFrame and writes one Parquet file. That is fine at
+  demo volume; large daily dumps would need chunked/streaming reads or a
+  distributed engine, and partitioning beyond one file per day.
+* **Dimensions keep no history.** `dim_customer` and `dim_product` are
+  Type 1: an upsert overwrites region, category and unit price in place,
+  so a price or region change rewrites what past facts join to. The fact
+  upsert likewise updates only `quantity` and `transaction_total` — a
+  corrected transaction that moved to a different date, customer or
+  product would keep its original keys. Slowly-changing dimensions would
+  be needed for historical reporting.
+* **Alerting is local-only.** The failure callback emails a hardcoded
+  `data-engineering-oncall@localpipeline.dev` address, which Mailpit
+  captures locally; nothing is delivered anywhere real. The DAG also runs
+  with `catchup=False` from a fixed start date, so missed days are not
+  backfilled automatically.
 
 ---
 
